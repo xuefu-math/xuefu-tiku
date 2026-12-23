@@ -9,6 +9,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 def parse(name):
     """檔名 → 代碼、名稱"""
     s = re.sub(r'[(（](學生|教師)[版用][)）]$', '', pathlib.Path(name).stem).strip()
+    s = re.sub(r'^([A-Z]+-\d+-\d+-\d+)[~～](?=\d)', r'\1、', s)   # 「NC-1-2-1~2」視同「NC-1-2-1、2」
     m = re.match(r'([A-Z]+-\d+-\d+-\d+(?:、\d+)?)\s*(\(同.*?\)|\(.*?\))?[ _]*(.*)', s)
     code, name = m[1], m[3].strip(' _。') if m[3].count('。') < 2 else m[3].strip(' _')
     # 同一指標分成多份教材，如「…(年齡問題)」→ 代碼 NC-6-9-1_年齡問題
@@ -16,11 +17,15 @@ def parse(name):
     return (f'{code}_{k[1]}', f'{k[1]}：{name[:k.start()].strip()}') if k else (code, name)
 
 # 沒有橫幅、教師版說明也沒提到的接續頁，看縮圖總覽發現後記在這裡：{"年級/代碼": [學生版頁碼]}
+# 負數＝這一頁不是小試身手（誤抓），要排除
 MORE = json.loads((ROOT/'scripts'/'補充區塊.json').read_text())
 
 def is_banner(im):
     w, h = im['x1']-im['x0'], im['bottom']-im['top']
-    if tuple(im['srcsize']) in ((1472, 110), (1558, 116)): return 450 < w < 535 and 33 < h < 42   # 三年級較扁的橫幅
+    if im['srcsize'][0] in (1472, 1558, 1589, 1594, 1600) and 110 <= im['srcsize'][1] <= 120: return 450 < w < 535 and 33 < h < 42   # 二、三年級較扁的橫幅
+    if tuple(im['srcsize']) == (688, 71): return 500 < w < 525 and 50 < h < 56   # 二年級
+    if 270 < im['srcsize'][0] < 305 and 88 < im['srcsize'][1] < 91: return 98 < w < 110 and 31 < h < 35 and im['x0'] < 90   # 只有鉛筆和標題、不含紫線的橫幅
+    if tuple(im['srcsize']) == (1096, 124) and 57 <= h < 60: return True
     return 405 < w < 535 and 40 < h < 57 and 1040 < im['srcsize'][0] < 1135
 
 def teacher_banner(page):
@@ -78,11 +83,12 @@ def run(a):
         elif D[x, y] == D[x, y-1]: y -= 1
         else: match[si[x-1]] = tpages[y-1]; x -= 1; y -= 1
     back = {t: i for i, t in match.items()}
+    more = MORE.get(f'{pathlib.Path(sf).parts[-3]}/{code}', []); skip = {-n-1 for n in more if n < 0}
     banners = []
     with pdfplumber.open(sf) as d:
         for i, g in enumerate(d.pages[1:], 1):
-            b = [m for m in g.images if is_banner(m) and (m['x1']-m['x0'] > 475 or m['srcsize'][0] > 1400 or purple(S[i], m['top'], m['bottom']))]
-            if b: banners.append((i, min(m['top'] for m in b), min(m['bottom'] for m in b)))
+            b = [m for m in g.images if is_banner(m) and (m['x1']-m['x0'] > 475 or m['srcsize'][0] > 1400 or m['srcsize'][0] < 305 or purple(S[i], m['top'], m['bottom']))]
+            if b and i not in skip: banners.append((i, min(m['top'] for m in b), min(m['bottom'] for m in b)))
             if len(b) > 1 and max(m['top'] for m in b)-min(m['top'] for m in b) > 60:
                 warn.append(f'學生版第{i+1}頁有多個橫幅')
             g.close()
@@ -96,6 +102,7 @@ def run(a):
     tb = [(i, y) for i in range(1, len(T)-1) for y in teacher_banner(T[i])]
     if len(tb) != len(banners): warn.append(f'橫幅數量不符：學生版{len(banners)}、教師版{len(tb)}')
     pair = {b[0]: t for b, t in zip(banners, tb)} if len(tb) == len(banners) else {}
+    if f'{pathlib.Path(sf).parts[-3]}/{code}' in MORE.get('教師版檔案錯誤', []): match, pair, back, noted = {}, {}, {}, set(); warn.append('教師版檔案錯誤，不使用')
     regs = []
     def add(i, kind, y):
         t, ty = pair[i] if kind == '橫幅' and i in pair else (match.get(i), 0)
@@ -113,12 +120,15 @@ def run(a):
     got = {r['教師頁']-1 for r in regs if r['教師頁']}
     # 有說明、無橫幅 → 反查學生頁（接續頁候選）
     for t in sorted(noted-got):
+        if back.get(t) in skip: continue
         if t in back: add(back[t], '接續頁候選', 0)
         else: warn.append(f'教師版第{t+1}頁說明有小試身手，但對不到學生頁')
-    for n in MORE.get(f'{pathlib.Path(sf).parts[-3]}/{code}', []):
-        if n not in [r['學生頁'] for r in regs]: add(n-1, '接續頁補充', 0)
+    for n in more:
+        if n > 0 and n not in [r['學生頁'] for r in regs]: add(n-1, '接續頁補充', 0)
     if not banners: warn.append('找不到任何小試身手橫幅')
     regs.sort(key=lambda r: r['學生頁'])
+    full = parse(tf)[1]   # 學生版檔名漏字時（如 NC-1-1-4 少了「100」），採用教師版檔名
+    if full != name and full.endswith(name): name = full
     return dict(代碼=code, 名稱=name, 學生檔=str(pathlib.Path(sf).relative_to(ROOT)), 教師檔=str(pathlib.Path(tf).relative_to(ROOT)),
                 學生頁數=len(S), 區塊=regs, 警告=warn)
 

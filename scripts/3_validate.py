@@ -5,7 +5,7 @@ import sys, re, json, pathlib
 from fractions import Fraction as F
 from concurrent.futures import ProcessPoolExecutor
 import pdfplumber
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PLACE = '千兆位,百兆位,十兆位,兆位,千億位,百億位,十億位,億位,千萬位,百萬位,十萬位,萬位,千位,百位,十位,個位'.split(',')
 TYPES = '填空 讀數 定位板 倍數 因數 計算 直式 應用題 等值分數 比大小 選擇 是非勾選 連連看 作圖 表格填寫'.split()
@@ -25,11 +25,11 @@ def parse(files):
             parts = [p.replace('\\n', '\n') for p in re.split(r'\s*\|\s*', line.lstrip('>').strip())]
             head, opt = [], {}
             for p in parts:
-                m = re.match(r'(解|確認|圖|遮|答圖|答遮|來源|定位|表)=(.*)$', p, re.S)
+                m = re.match(r'(解|確認|圖|遮|答圖|答遮|來源|定位|表|補字|壓高)=(.*)$', p, re.S)
                 if m: opt[m[1]] = m[2].replace('\n', '\\n') if m[1] == '表' else m[2]
                 else: head.append(p)
             if line[0] == '>': stem = {'題幹': head[0] if head else '', '圖': opt.get('圖'), '遮': opt.get('遮')}; continue
-            if len(head) < 3 or head[1] not in TYPES: errs.append(f'{at} 格式或題型不對：{line[:40]}'); continue
+            if not 3 <= len(head) <= 4 or head[1] not in TYPES: errs.append(f'{at} 格式或題型不對：{line[:40]}'); continue
             out[bid].append(dict(題號=head[0], 題型=head[1], 題目=head[2], 答案=head[3] if len(head) > 3 else '', 題幹=stem.get('題幹', ''), 題幹圖=stem.get('圖'), 題幹遮=stem.get('遮'), opt=opt))
     return out, errs
 
@@ -139,12 +139,17 @@ def layer(a):
         s2 += ' \n '
     return s, s2
 
-def crop(img, box, mask, dst):
+def crop(img, box, mask, dst, text='', squash=1):
     # 座標預設是圖寬高的千分比；開頭加 @ 表示「整張圖縮成寬 780 時的像素」（和 work/<年級>/pairs 並排圖左半邊相同）
     im = Image.open(img).convert('RGB')
     f = lambda b: tuple(round(float(v)*im.width/780) for v in b[1:].split(',')) if b[0] == '@' else tuple(round(float(v)*k/1000) for v, k in zip(b.split(','), (im.width, im.height)*2))
     for m in filter(None, (mask or '').split(';')): ImageDraw.Draw(im).rectangle(f(m), fill='white')
-    im.crop(f(box)).convert('P', palette=Image.ADAPTIVE, colors=128).save(dst, optimize=True)
+    # 補字=@x,y,字;…：修正圖上印錯的字（x、y 是字的中心）；壓高=0.92：原圖被拉長時還原比例
+    for m in filter(None, (text or '').split(';')):
+        x, y, t = m[1:].split(','); k = im.width/780
+        ImageDraw.Draw(im).text((float(x)*k, float(y)*k), t, fill='black', anchor='mm', font=ImageFont.truetype('/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf', round(18*k)))
+    im = im.crop(f(box)); im = im.resize((im.width, round(im.height*float(squash)))) if squash != 1 else im
+    im.convert('P', palette=Image.ADAPTIVE, colors=128).save(dst, optimize=True)
 
 def main(g):
     R = json.loads((ROOT/'work'/g/'regions.json').read_text()); T, errs = parse(sorted((ROOT/'讀題稿'/g).glob('*.txt')))
@@ -162,7 +167,7 @@ def main(g):
             if '定位' in o:
                 a = [x.strip() for x in o['定位'].split(',')]
                 k = len(a)
-                if k not in (4, 5, 8, 16): errs.append(f'{qid} 定位板應為 4、5、8 或 16 格')
+                if k not in (2, 4, 5, 8, 16): errs.append(f'{qid} 定位板應為 2、4、5、8 或 16 格')
                 tb = {'欄位': PLACE[-k:], '題目列': [['']*k], '答案列': [a]}
             if '表' in o:
                 tb = json.loads(o['表'])
@@ -174,7 +179,8 @@ def main(g):
                 if box:
                     name = f"{b}_figS{box.strip('@').replace(',', '-')}.png" if key == '題幹圖' else f"{qid}_fig{src}.png"
                     z = re.match(r'(.+)(@.+)', box)   # 「其他區塊編號@座標」＝借用別頁的圖（例如附件）
-                    crop(img/f"{z[1] if z else b}_{src}.png", z[2] if z else box, {'圖': o.get('遮'), '題幹圖': q['題幹遮'], '答圖': o.get('答遮')}[key], img/name); dst.append(f'images/{g}/{name}')
+                    tch = bool(z) and z[1] == '教師版'   # 「教師版@座標」＝用教師版的圖當題目附圖（座標先減 800）
+                    crop(img/f"{b if tch or not z else z[1]}_{'a' if tch else src}.png", z[2] if z else box, {'圖': o.get('遮'), '題幹圖': q['題幹遮'], '答圖': o.get('答遮')}[key], img/name, o.get('補字') if key == '圖' else '', o.get('壓高', 1) if key == '圖' else 1); dst.append(f'images/{g}/{name}')
             conf = o.get('確認', ''); ask = conf.startswith('？'); conf = conf.lstrip('？'); fixed = bool(re.search(r'教師版.*更正', conf))
             text = ' '.join([q['題幹'], q['題目']] + [c for row in (tb or {}).get('題目列', []) for c in row] + ((tb or {}).get('欄位', []) if '表' in o else []))
             said += ' ' + text

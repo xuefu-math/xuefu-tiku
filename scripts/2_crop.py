@@ -59,6 +59,7 @@ def run(a):
             t = trim(drop_pageno(p.crop((int(max(x0, 65*s)*k2), int(top*k2), int(min(x1, 530*s)*k2) if x0 > 0 else int(560*s*k2), int(bot*k2))), k2))
             if 'a' in adj: t = cut(T[r['教師頁']-1], k2, adj['a'])
             save(t, ROOT/'site'/'images'/g/f'{rid}_a.png')
+        else: save(Image.open(ROOT/'scripts'/'無教師版.png').convert('RGB'), ROOT/'site'/'images'/g/f'{rid}_a.png')
         # 並排圖
         W = 780; f = lambda im: im.resize((W, int(im.height*W/im.width)), Image.LANCZOS)
         ims = [f(q)]+([f(t)] if t else [])
