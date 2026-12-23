@@ -111,7 +111,7 @@ function draw(){const all=shown(),off=new Set(S.off),sel=all.filter(q=>!off.has(
  const src='<div class="src">題目整理自教育部國民及學前教育署學習扶助教材（CC BY-NC-SA），內容經校正與改編。</div>';
  let r=`<div class="sheet"><div class="head"><h3>${esc(S.title)}</h3>${S.info?'<div class="info"><span>班級：<i></i></span><span>姓名：<i></i></span><span>日期：<i></i></span></div>':''}</div>${h}${S.mode==='s'?src:''}</div>`;
  if(S.mode==='a'&&A.length){const wide=q=>q['表格']||q['答案附圖'].length;
-  r+=`<div class="sheet ansp"><h3>${esc(S.title)}　答案</h3><div class="acols">${A.map(([i,q])=>`<div class="a ${wide(q)?'awide':''}"><span class="no">${i}.</span><div>${q['答案']?`<div class="txt">${rich(q['答案'])}</div>`:''}${q['表格']&&!q['答案']?tbl(q['表格'],'答案列'):''}${q['答案附圖'].map(p=>fig(p,'答案圖')).join('')}${S.sol&&q['解題過程']?`<div class="sol">${rich(q['解題過程'])}</div>`:''}</div></div>`).join('')}</div>${src}</div>`}
+  r+=`<div class="sheet ansp"><h3>${esc(S.title)}　答案</h3><div class="acols">${A.map(([i,q])=>`<div class="a ${wide(q)?'awide':''}"><span class="no">${i}.</span><div>${q['答案']?`<div class="txt">${rich(q['答案'])}</div>`:''}${q['表格']&&(!q['答案']||q['題型']==='定位板')?tbl(q['表格'],'答案列'):''}${q['答案附圖'].map(p=>fig(p,'答案圖')).join('')}${S.sol&&q['解題過程']?`<div class="sol">${rich(q['解題過程'])}</div>`:''}</div></div>`).join('')}</div>${src}</div>`}
  v.innerHTML=r;v.scrollTop=top;scrollTo(0,wy)}
 /* ---- 操作 ---- */
 const upd=()=>{save();draw()};

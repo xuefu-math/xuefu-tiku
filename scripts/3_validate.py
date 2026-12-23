@@ -28,14 +28,15 @@ def parse(files):
                 m = re.match(r'(解|確認|圖|遮|答圖|定位|表)=(.*)$', p, re.S)
                 if m: opt[m[1]] = m[2].replace('\n', '\\n') if m[1] == '表' else m[2]
                 else: head.append(p)
-            if line[0] == '>': stem = {'題幹': head[0] if head else '', '圖': opt.get('圖')}; continue
+            if line[0] == '>': stem = {'題幹': head[0] if head else '', '圖': opt.get('圖'), '遮': opt.get('遮')}; continue
             if len(head) < 3 or head[1] not in TYPES: errs.append(f'{at} 格式或題型不對：{line[:40]}'); continue
-            out[bid].append(dict(題號=head[0], 題型=head[1], 題目=head[2], 答案=head[3] if len(head) > 3 else '', 題幹=stem.get('題幹', ''), 題幹圖=stem.get('圖'), opt=opt))
+            out[bid].append(dict(題號=head[0], 題型=head[1], 題目=head[2], 答案=head[3] if len(head) > 3 else '', 題幹=stem.get('題幹', ''), 題幹圖=stem.get('圖'), 題幹遮=stem.get('遮'), opt=opt))
     return out, errs
 
 # ---------- 驗算 ----------
 UNIT = {'平方公里':('A',10**6),'公頃':('A',10**4),'公畝':('A',100),'平方公尺':('A',1),'立方公尺':('V',10**6),'立方公分':('V',1),
-        '公噸':('W',10**6),'公斤':('W',1000),'公克':('W',1),'小時':('T',3600),'分鐘':('T',60),'秒鐘':('T',1),'日':('T',86400)}
+        '公噸':('W',10**6),'公斤':('W',1000),'公克':('W',1),'小時':('T',3600),'分鐘':('T',60),'秒鐘':('T',1),'日':('T',86400),
+        '公里':('L',100000),'公尺':('L',100),'公分':('L',1),'公升':('C',1000),'毫公升':('C',1),'毫升':('C',1)}
 def frac(s):
     while True:
         t = re.sub(r'\[(?:([^\[\]又/]+)又)?([^\[\]/]+)/([^\[\]/]+)\]', lambda m: f"(({m[1] or 0})+({m[2]})/({m[3]}))", s)
@@ -49,6 +50,7 @@ def value(s):
     def grp(m):
         return '(' + '+'.join(f"{q[0]}*{UNIT[q[1]][1]}" for q in re.findall(rf"(\d+(?:\.\d+)?|\(\([^()]*\)\+\([^()]*\)/\([^()]*\)\))({'|'.join(us)})", m[0])) + ')'
     s = re.sub(rf'(?:{one})+', grp, s)
+    s = re.sub(r'(\d+)萬(\d*)', lambda m: f"({int(m[1])*10000+int(m[2] or 0)})", s)
     if not re.fullmatch(r'[\d.+\-*/()]+', s) or not re.search(r'\d', s): return None
     try: return eval(re.sub(r'\d+(?:\.\d+)?', lambda m: f"F('{m[0]}')", s), {'F': F})
     except Exception: return None
@@ -99,8 +101,10 @@ def check(q):
     if blanks and t not in ('表格填寫',) and '□ ' not in full and blanks != len(parts): bad.append(f'空格 {blanks} 個，答案 {len(parts)} 個')
     if t == '定位板':
         m = re.search(r'\d+ (?:兆|億|萬)[\d 兆億萬]*', full); want = big(m[0]) if m else None
-        got = int(''.join(x or '0' for x in q['opt']['定位'].split(','))); n += 1
-        if want != got: bad.append(f'定位板 {got} 與題目 {want} 不符')
+        got = int(''.join(x or '0' for x in q['opt']['定位'].split(',')))
+        if want is None and (m := re.search(r'將 ?(\d+)', full)): want = int(m[1])
+        n += want is not None   # 「1 個萬、3 個百」或國字數字無法自動換算，不核對
+        if want is not None and want != got: bad.append(f'定位板 {got} 與題目 {want} 不符')
     if t in ('計算', '直式', '填空', '等值分數', '比大小', '應用題'):
         s = ratio(full); s = re.sub(r'^.*?[：]', '', s, flags=re.S) if t == '計算' else s
         if blanks: k, b = chain(fill(full, parts), '題目代入答案'); n += k; bad += b
@@ -157,8 +161,9 @@ def main(g):
             tb = None
             if '定位' in o:
                 a = [x.strip() for x in o['定位'].split(',')]
-                if len(a) != 16: errs.append(f'{qid} 定位板不是 16 格')
-                tb = {'欄位': PLACE, '題目列': [['']*16], '答案列': [a]}
+                k = len(a)
+                if k not in (5, 8, 16): errs.append(f'{qid} 定位板應為 5、8 或 16 格')
+                tb = {'欄位': PLACE[-k:], '題目列': [['']*k], '答案列': [a]}
             if '表' in o:
                 tb = json.loads(o['表'])
                 if any(len(x) != len(tb['欄位']) for k in ('題目列', '答案列') for x in tb.get(k, [])): errs.append(f'{qid} 表格欄數不一致')
@@ -168,7 +173,7 @@ def main(g):
                 box = q['題幹圖'] if key == '題幹圖' else o.get(key)
                 if box:
                     name = f"{b}_figS{box.strip('@').replace(',', '-')}.png" if key == '題幹圖' else f"{qid}_fig{src}.png"
-                    crop(img/f'{b}_{src}.png', box, o.get('遮') if key == '圖' else None, img/name); dst.append(f'images/{g}/{name}')
+                    crop(img/f'{b}_{src}.png', box, {'圖': o.get('遮'), '題幹圖': q['題幹遮']}.get(key), img/name); dst.append(f'images/{g}/{name}')
             conf = o.get('確認', ''); ask = conf.startswith('？'); conf = conf.lstrip('？'); fixed = bool(re.search(r'教師版.*更正', conf))
             text = ' '.join([q['題幹'], q['題目']] + [c for row in (tb or {}).get('題目列', []) for c in row] + ((tb or {}).get('欄位', []) if '表' in o else []))
             said += ' ' + text

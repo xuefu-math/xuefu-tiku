@@ -8,16 +8,19 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 def parse(name):
     """檔名 → 代碼、名稱"""
-    s = pathlib.Path(name).stem
+    s = re.sub(r'[(（](學生|教師)[版用][)）]$', '', pathlib.Path(name).stem).strip()
     m = re.match(r'([A-Z]+-\d+-\d+-\d+(?:、\d+)?)(\(.*?\))?[ _]*(.*)', s)
     code, name = m[1], m[3].strip(' _。') if m[3].count('。') < 2 else m[3].strip(' _')
     # 同一指標分成多份教材，如「…(年齡問題)」→ 代碼 NC-6-9-1_年齡問題
     k = re.search(r'[(（]([^()（）]{1,6}問題)[)）]$', name)
     return (f'{code}_{k[1]}', f'{k[1]}：{name[:k.start()].strip()}') if k else (code, name)
 
+# 沒有橫幅、教師版說明也沒提到的接續頁，看縮圖總覽發現後記在這裡：{"年級/代碼": [學生版頁碼]}
+MORE = json.loads((ROOT/'scripts'/'補充區塊.json').read_text())
+
 def is_banner(im):
     w, h = im['x1']-im['x0'], im['bottom']-im['top']
-    return 475 < w < 515 and 43 < h < 57 and 1060 < im['srcsize'][0] < 1135
+    return 405 < w < 535 and 40 < h < 57 and 1040 < im['srcsize'][0] < 1135
 
 def teacher_banner(page):
     """在教師版影像上找小試身手橫幅的紫色長線，回傳 y（點）"""
@@ -28,6 +31,15 @@ def teacher_banner(page):
     for y in np.where(c > .45*a.shape[1])[0]/2:
         if 60 < y < 780 and (not out or y-out[-1] > 20): out.append(float(y))
     return out
+
+def purple(page, lo, hi, want=None, x=(80, 520)):
+    """在 lo～hi（點）之間找橫跨大半頁的紫色細線（橫幅右側的線）；影像顏色較淡的頁面也適用"""
+    a = np.asarray(page.render(scale=2).to_pil().convert('RGB')).astype(int)[int(max(lo, 60)*2):int(hi*2), x[0]*2:x[1]*2]
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    c = ((b > g+15) & (r > g+5) & (b > r) & (g < 190)).sum(1)
+    ys = np.where(c > .5*a.shape[1])[0]/2+max(lo, 60)
+    if len(ys) == 0: return 0
+    return float(min(ys, key=lambda v: abs(v-want)) if want else ys[0])
 
 def gray(page, box=None):
     im = page.render(scale=.5).to_pil().convert('L')
@@ -68,7 +80,7 @@ def run(a):
     banners = []
     with pdfplumber.open(sf) as d:
         for i, g in enumerate(d.pages[1:], 1):
-            b = [m for m in g.images if is_banner(m)]
+            b = [m for m in g.images if is_banner(m) and (m['x1']-m['x0'] > 475 or purple(S[i], m['top'], m['bottom']))]
             if b: banners.append((i, min(m['top'] for m in b), min(m['bottom'] for m in b)))
             if len(b) > 1 and max(m['top'] for m in b)-min(m['top'] for m in b) > 60:
                 warn.append(f'學生版第{i+1}頁有多個橫幅')
@@ -86,6 +98,10 @@ def run(a):
     regs = []
     def add(i, kind, y):
         t, ty = pair[i] if kind == '橫幅' and i in pair else (match.get(i), 0)
+        if not y:   # 橫幅由零碎圖片組成時，改用紫色線找位置
+            v = purple(S[i], 60, 780, x=(150, 530)); y = v+20 if v else 0
+        if y and not ty and t is not None and boxes.get(t, [0])[0] > 0:
+            _, t0, _, t1 = boxes[t]; e = t0+(y-20)*(t1-t0)/842; ty = purple(T[t], e-70, e+70, e)
         if t is not None and t not in timg:
             timg[t] = gray(T[t]); boxes[t] = [0, 60, 595, 790]
         regs.append(dict(學生頁=i+1, 類型=kind, y=y, 教師頁=None if t is None else t+1,
@@ -98,6 +114,8 @@ def run(a):
     for t in sorted(noted-got):
         if t in back: add(back[t], '接續頁候選', 0)
         else: warn.append(f'教師版第{t+1}頁說明有小試身手，但對不到學生頁')
+    for n in MORE.get(f'{pathlib.Path(sf).parts[-3]}/{code}', []):
+        if n not in [r['學生頁'] for r in regs]: add(n-1, '接續頁補充', 0)
     if not banners: warn.append('找不到任何小試身手橫幅')
     regs.sort(key=lambda r: r['學生頁'])
     return dict(代碼=code, 名稱=name, 學生檔=str(pathlib.Path(sf).relative_to(ROOT)), 教師檔=str(pathlib.Path(tf).relative_to(ROOT)),
