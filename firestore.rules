@@ -1,0 +1,27 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 名單：在 Firebase 後台的 editors 集合新增文件，文件 ID＝Google 帳號 email（小寫）
+    function isEditor() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/editors/$(request.auth.token.email));
+    }
+    function text(f) {
+      return !(f in request.resource.data) || (request.resource.data[f] is string && request.resource.data[f].size() <= 6000);
+    }
+    match /edits/{id} {
+      allow read: if true;
+      allow delete: if isEditor();
+      allow create, update: if isEditor()
+        && request.resource.data.keys().hasOnly(['題目', '答案', '解題過程', '共用題幹', '表格', '更新時間'])
+        && text('題目') && text('答案') && text('解題過程') && text('共用題幹') && text('表格')
+        && request.resource.data['更新時間'] == request.time;
+    }
+    match /editors/{email} {
+      // 只能查自己在不在名單上；名單只能在後台修改
+      allow get: if request.auth != null && request.auth.token.email_verified == true && request.auth.token.email == email;
+      allow list, write: if false;
+    }
+  }
+}
