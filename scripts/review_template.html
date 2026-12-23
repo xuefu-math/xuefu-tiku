@@ -27,7 +27,7 @@ section{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;
 .fig{max-width:min(100%,420px);max-height:260px;display:block;margin:6px 0;border:1px solid var(--line)}
 details{font-size:15px;color:var(--sub)}details div{white-space:pre-wrap;line-height:2.2}
 .warn{background:var(--warn);border:1px solid var(--warnline);border-radius:6px;padding:6px 12px;font-size:15px;margin:6px 0}
-.fr{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;line-height:1.25;font-size:.88em;margin:0 3px}.fr>span:first-child{border-bottom:1.5px solid currentColor;padding:0 4px 1px}.fr>span:last-child{padding:1px 4px 0}
+.ov{text-decoration:overline;text-decoration-thickness:1px}.fr{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;line-height:1.25;font-size:.88em;margin:0 3px}.fr>span:first-child{border-bottom:1.5px solid currentColor;padding:0 4px 1px}.fr>span:last-child{padding:1px 4px 0}
 .bl{display:inline-block;white-space:nowrap}.bl i{display:inline-block;width:2.6em}.sq{display:inline-block;width:1.35em;height:1.35em;border:1.5px solid currentColor;vertical-align:-.3em;margin:0 3px}
 .tw{overflow-x:auto}table{border-collapse:collapse;margin:6px 0;font-size:15px}td,th{border:1px solid #8b979f;padding:3px 8px;text-align:center;min-width:26px}th{background:#e8edef;font-weight:500}.pl th{padding:4px 2px;line-height:1.3;vertical-align:middle}td.a{color:var(--red);font-weight:600}
 .mk{display:flex;gap:8px;margin-top:6px;font-size:14px;align-items:center}.mk textarea{flex:1;border:1px solid var(--line);border-radius:6px;padding:4px 8px;min-height:34px;height:34px;resize:vertical}
@@ -49,7 +49,7 @@ dialog{border:1px solid var(--line);border-radius:8px;width:min(720px,92vw)}dial
 const Q=__Q__,IM=__IM__,CATS=__CATS__,KEY='校對___GRADE__';
 const $=s=>document.querySelector(s),esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let N={};try{N=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){}
-function rich(s){s=esc(s);let p;do{p=s;s=s.replace(/\[(?:([^\[\]又\/]+)又)?((?:[^\[\]\/]|<[^>]*>)+?)\/((?:[^\[\]\/]|<[^>]*>)+?)\](?![^<]*>)/g,(m,w,a,b)=>(w||'')+`<span class="fr"><span>${a}</span><span>${b}</span></span>`)}while(s!==p);
+function rich(s){s=esc(s).replace(/\{([A-Z]{2})\}/g,'<span class="ov">$1</span>');let p;do{p=s;s=s.replace(/\[(?:([^\[\]又\/]+)又)?((?:[^\[\]\/]|<[^>]*>)+?)\/((?:[^\[\]\/]|<[^>]*>)+?)\](?![^<]*>)/g,(m,w,a,b)=>(w||'')+`<span class="fr"><span>${a}</span><span>${b}</span></span>`)}while(s!==p);
  return s.replace(/\( \)/g,'<span class="bl">(<i></i>)</span>').replace(/□(?! )/g,'<span class="sq"></span>')}
 const tbl=(t,k)=>`<div class="tw"><table class="${t['欄位'].length>12?'pl':''}"><tr>${t['欄位'].map(x=>`<th>${t['欄位'].length>12?[...x].join('<br>'):esc(x)}</th>`).join('')}</tr>${t[k].map((r,i)=>`<tr>${r.map((c,j)=>`<td class="${k==='答案列'&&c!==((t['題目列'][i]||[])[j]||'')?'a':''}">${rich(c)}</td>`).join('')}</tr>`).join('')}</table></div>`;
 const img=(p,a)=>`<img class="fig" loading="lazy" alt="${a}" src="${IM[p]}">`;
@@ -60,7 +60,7 @@ function card(q,prev){const w=q['待確認'],stemNew=!prev||prev['共用題幹']
  ${t?((t['答案列']||[]).length?tbl(t,'答案列'):tbl(t,'題目列')):''}
  ${q['答案']?`<div class="ans"><span class="l">答案</span>${rich(q['答案'])}</div>`:''}${q['答案附圖'].map(p=>img(p,'答案圖')).join('')}
  ${q['解題過程']?`<details><summary>解題過程</summary><div>${rich(q['解題過程'])}</div></details>`:''}
- ${w.map(x=>`<div class="warn"><b>${esc(x['類別'])}</b>：${esc(x['說明'])}</div>`).join('')}
+ ${w.map(x=>`<div class="warn"><b>${esc(x['類別'])}</b>：${rich(x['說明'])}</div>`).join('')}
  <div class="mk"><textarea placeholder="有錯才寫，例如：答案應為 25" aria-label="${esc(q.id)} 的修改意見">${esc(N[q.id]||'')}</textarea></div></div>`}
 $('#code').innerHTML='<option value="">全部指標</option>'+[...new Map(Q.map(q=>[q['指標代碼'],q['指標名稱']]))].map(([c,n])=>`<option value="${esc(c)}">${esc(c+' '+n)}</option>`).join('');
 $('#flt').innerHTML='<option value="">全部題目</option><option value="*">只看待確認</option>'+CATS.map(c=>`<option>${esc(c)}</option>`).join('')+'<option value="N">只看我寫了意見的</option>';

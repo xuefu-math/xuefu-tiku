@@ -52,6 +52,15 @@ def value(s):
     if not re.fullmatch(r'[\d.+\-*/()]+', s) or not re.search(r'\d', s): return None
     try: return eval(re.sub(r'\d+(?:\.\d+)?', lambda m: f"F('{m[0]}')", s), {'F': F})
     except Exception: return None
+NUM = r'(?:\d+(?:\.\d+)?|\[[^\[\]]+\])'
+def ratio(s):
+    """比 a：b 換成 (a÷b)，讓 32：56＝8：14 也能驗算"""
+    return re.sub(rf'(?<![\w\]]){NUM}：{NUM}(?![\d.＋])', lambda m: '('+m[0].replace('：', '÷')+')', s)
+def remain(seg):
+    """a÷b＝q…r 要符合 a＝b×q＋r 且 0≤r＜b；不是這種式子回傳 None"""
+    m = re.fullmatch(r'\s*([\d.]+)÷([\d.]+)＝([\d.]+)…([\d.]+)\s*', seg)
+    if not m: return None
+    a, b, q, r = map(F, m.groups()); return a == b*q+r and 0 <= r < b
 def fill(q, ans):
     a = iter(ans); return re.sub(r'\( \)|□', lambda m: next(a, '?'), q)
 def chain(s, where):
@@ -59,7 +68,7 @@ def chain(s, where):
     n, bad = 0, []
     # 直式算式跨行（下一行以＝開頭）接成一行
     for line in s.replace('\n＝', '＝').split('\n'):
-        line = re.sub(r'^或 ', '', re.sub(r'（.*?）', '', line))
+        line = ratio(re.sub(r'^或 ', '', re.sub(r'（.*?）', '', line)))
         for seg in re.split(r'[，；：。]', line):
             for op in '＞＜':
                 if seg.count(op) == 1 and '＝' not in seg:
@@ -67,6 +76,11 @@ def chain(s, where):
                     if x is not None and y is not None:
                         n += 1
                         if (x > y) != (op == '＞') or x == y: bad.append(f'{where}不成立：{seg}')
+            ok = remain(seg)
+            if ok is not None:
+                n += 1
+                if not ok: bad.append(f'{where}餘數不對：{seg}')
+                continue
             v = [(p, value(p)) for p in seg.split('＝')]; v = [x for x in v if x[1] is not None]
             for x, y in zip(v, v[1:]):
                 n += 1
@@ -88,10 +102,10 @@ def check(q):
         got = int(''.join(x or '0' for x in q['opt']['定位'].split(','))); n += 1
         if want != got: bad.append(f'定位板 {got} 與題目 {want} 不符')
     if t in ('計算', '直式', '填空', '等值分數', '比大小', '應用題'):
-        s = re.sub(r'^.*?[：]', '', full, flags=re.S) if t == '計算' else full
+        s = ratio(full); s = re.sub(r'^.*?[：]', '', s, flags=re.S) if t == '計算' else s
         if blanks: k, b = chain(fill(full, parts), '題目代入答案'); n += k; bad += b
         elif t in ('計算', '直式') and '⋯' not in ans and '…' not in ans:
-            x, y = value(s), value(ans)
+            x, y = value(s), value(ratio(ans))
             if x is not None and y is not None:
                 n += 1
                 if x != y: bad.append(f'驗算 {x} ≠ 答案 {ans}')
@@ -122,7 +136,9 @@ def layer(a):
     return s, s2
 
 def crop(img, box, mask, dst):
-    im = Image.open(img).convert('RGB'); f = lambda b: tuple(round(float(v)*k/1000) for v, k in zip(b.split(','), (im.width, im.height)*2))
+    # 座標預設是圖寬高的千分比；開頭加 @ 表示「整張圖縮成寬 780 時的像素」（和 work/<年級>/pairs 並排圖左半邊相同）
+    im = Image.open(img).convert('RGB')
+    f = lambda b: tuple(round(float(v)*im.width/780) for v in b[1:].split(',')) if b[0] == '@' else tuple(round(float(v)*k/1000) for v, k in zip(b.split(','), (im.width, im.height)*2))
     for m in filter(None, (mask or '').split(';')): ImageDraw.Draw(im).rectangle(f(m), fill='white')
     im.crop(f(box)).convert('P', palette=Image.ADAPTIVE, colors=128).save(dst, optimize=True)
 
@@ -151,7 +167,7 @@ def main(g):
             for key, src, dst in (('題幹圖', 'q', figs), ('圖', 'q', figs), ('答圖', 'a', afigs)):
                 box = q['題幹圖'] if key == '題幹圖' else o.get(key)
                 if box:
-                    name = f"{b}_figS{box.replace(',', '-')}.png" if key == '題幹圖' else f"{qid}_fig{src}.png"
+                    name = f"{b}_figS{box.strip('@').replace(',', '-')}.png" if key == '題幹圖' else f"{qid}_fig{src}.png"
                     crop(img/f'{b}_{src}.png', box, o.get('遮') if key == '圖' else None, img/name); dst.append(f'images/{g}/{name}')
             conf = o.get('確認', ''); ask = conf.startswith('？'); conf = conf.lstrip('？'); fixed = bool(re.search(r'教師版.*更正', conf))
             text = ' '.join([q['題幹'], q['題目']] + [c for row in (tb or {}).get('題目列', []) for c in row] + ((tb or {}).get('欄位', []) if '表' in o else []))

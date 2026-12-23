@@ -35,7 +35,7 @@ h1{font-size:19px;margin:0 0 12px;line-height:1.4}h2{font-size:15px;margin:18px 
 .tools{display:flex;gap:8px;align-items:center;font-size:12.5px;color:var(--sub);line-height:1.4;flex-wrap:wrap}.tools button{font-size:12.5px;padding:1px 9px}.tools .ed{color:#8a5a00;font-weight:600}
 .q.off{opacity:.45;border-left:3px solid var(--line);padding-left:8px}.q.off:hover{opacity:.8}
 .fig{display:block;max-width:100%;height:auto;margin:4px 0}.org{border:1px solid var(--line);padding:8px;margin:6px 0;background:#fafbfb;font-size:13px}.org img{max-width:100%;display:block;margin:2px 0 8px;border:1px solid var(--line)}
-.fr{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;line-height:1.2;font-size:.9em;margin:0 3px}.fr>span:first-child{border-bottom:1.4px solid currentColor;padding:0 4px 1px}.fr>span:last-child{padding:1px 4px 0}
+.ov{text-decoration:overline;text-decoration-thickness:1px}.fr{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;line-height:1.2;font-size:.9em;margin:0 3px}.fr>span:first-child{border-bottom:1.4px solid currentColor;padding:0 4px 1px}.fr>span:last-child{padding:1px 4px 0}
 .bl{white-space:nowrap}.bl i{display:inline-block;width:3.2em}.fr .bl i{width:2em}.sq{display:inline-block;width:1.6em;height:1.4em;border:1.4px solid currentColor;vertical-align:-.3em;margin:0 2px}.box{display:inline-block;width:.95em;height:.95em;border:1.3px solid currentColor;vertical-align:-.1em}
 .tw{overflow-x:auto}table{border-collapse:collapse;margin:6px 0;font-size:.92em}td,th{border:1px solid #555;padding:4px 10px;text-align:center;min-width:32px;height:34px}th{background:#e8ecee;font-weight:500}.pl td,.pl th{padding:3px 2px;min-width:26px;line-height:1.25}
 .ansp{border-top:0}.ansp h3{font-size:15pt;margin:0 0 10px}.a{display:flex;gap:8px;padding:3px 0;break-inside:avoid}.a .no{font-weight:600;white-space:nowrap;line-height:2}.a .txt{line-height:2}.a .sol{color:#444;font-size:.9em;white-space:pre-wrap;line-height:2.1}.acols{columns:2;column-gap:8mm}.awide{column-span:all}
@@ -71,7 +71,7 @@ const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],esc
 const GN='零一二三四五六七八九',FIELDS=['共用題幹','題目','答案','解題過程'],ROOMY=['應用題','計算','直式','等值分數','倍數','因數'];
 const BY=new Map(Q.map(q=>[q.id,q]));let E={},canEdit=!CFG,cloud=null;
 /* ---- 顯示 ---- */
-function rich(s){s=esc(s);let p;do{p=s;s=s.replace(/\[(?:([^\[\]又\/]+)又)?((?:[^\[\]\/]|<[^>]*>)+?)\/((?:[^\[\]\/]|<[^>]*>)+?)\](?![^<]*>)/g,(m,w,a,b)=>(w||'')+`<span class="fr"><span>${a}</span><span>${b}</span></span>`)}while(s!==p);
+function rich(s){s=esc(s).replace(/\{([A-Z]{2})\}/g,'<span class="ov">$1</span>');let p;do{p=s;s=s.replace(/\[(?:([^\[\]又\/]+)又)?((?:[^\[\]\/]|<[^>]*>)+?)\/((?:[^\[\]\/]|<[^>]*>)+?)\](?![^<]*>)/g,(m,w,a,b)=>(w||'')+`<span class="fr"><span>${a}</span><span>${b}</span></span>`)}while(s!==p);
  return s.replace(/\(\s+\)/g,'<span class="bl">(<i></i>)</span>').replace(/□(?=[ 　])/g,'<span class="box"></span>').replace(/□/g,'<span class="sq"></span>')}
 const get=id=>{const q=BY.get(id),e=E[id];if(!e)return q;const r={...q};for(const f of FIELDS)if(typeof e[f]==='string')r[f]=e[f];if(typeof e['表格']==='string'&&q['表格'])try{r['表格']=JSON.parse(e['表格'])}catch(x){}return r};
 const fig=(p,a)=>{const [w,h]=SZ[p];return `<img class="fig" alt="${a}" src="${encodeURI(p)}" width="${w}" height="${h}" style="width:${(w/200*25.4).toFixed(1)}mm">`};

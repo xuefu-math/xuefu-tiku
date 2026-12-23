@@ -3,8 +3,10 @@
 import sys, json, pathlib
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np, pdfplumber, pypdfium2 as pdfium
-from PIL import Image
+from PIL import Image, ImageDraw
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+# 少數附圖超出一般裁切範圍時，在這裡指定裁切範圍（單位：點）與要塗白的範圍
+ADJ = json.loads((ROOT/'scripts'/'裁切調整.json').read_text())
 PW, PH, FOOT = 595.3, 841.9, 795   # A4 點數；頁尾頁碼位置
 
 def trim(im, pad=12):
@@ -33,13 +35,19 @@ def tops(path, i, y):
     with pdfplumber.open(path) as d:
         return [c['top'] for c in d.pages[i].chars if c['text'].strip() and c['top'] < y < c['bottom'] and c['top'] > y-16 and c['top'] > 55]
 
+def cut(page, k, a):
+    im = page.render(scale=k).to_pil().convert('RGB'); f = lambda b: tuple(int(v*k) for v in b)
+    if a.get('塗白'): ImageDraw.Draw(im).rectangle(f(a['塗白']), fill='white')
+    return trim(drop_pageno(im.crop(f(a['範圍'])), k))
+
 def run(a):
     g, d = a; S = pdfium.PdfDocument(ROOT/d['學生檔']); T = pdfium.PdfDocument(ROOT/d['教師檔']); n = 0
     code = d['代碼'].replace('、', '_')
     for r in d['區塊']:
         rid = f"{code}_p{r['學生頁']:02d}"; k = 200/72
         y0 = r['y']+3 if r['y'] else 66; y0 = min([y0]+[t+2 for t in tops(ROOT/d['學生檔'], r['學生頁']-1, y0)])
-        q = trim(drop_pageno(S[r['學生頁']-1].render(scale=k).to_pil().convert('RGB').crop((int(20*k), int((y0-2)*k), int(575*k), int(FOOT*k))), k))
+        adj = ADJ.get(f'{g}/{rid}', {})
+        q = cut(S[r['學生頁']-1], k, adj['q']) if 'q' in adj else trim(drop_pageno(S[r['學生頁']-1].render(scale=k).to_pil().convert('RGB').crop((int(20*k), int((y0-2)*k), int(575*k), int(FOOT*k))), k))
         save(q, ROOT/'site'/'images'/g/f'{rid}_q.png')
         t = None
         if r['教師頁']:
@@ -49,6 +57,7 @@ def run(a):
             bot = t0+800*(t1-t0)/PH if x0 > 0 else 685*s
             p = T[r['教師頁']-1].render(scale=k2).to_pil().convert('RGB')
             t = trim(drop_pageno(p.crop((int(max(x0, 65*s)*k2), int(top*k2), int(min(x1, 530*s)*k2) if x0 > 0 else int(560*s*k2), int(bot*k2))), k2))
+            if 'a' in adj: t = cut(T[r['教師頁']-1], k2, adj['a'])
             save(t, ROOT/'site'/'images'/g/f'{rid}_a.png')
         # 並排圖
         W = 780; f = lambda im: im.resize((W, int(im.height*W/im.width)), Image.LANCZOS)

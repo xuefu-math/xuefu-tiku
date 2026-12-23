@@ -10,7 +10,10 @@ def parse(name):
     """檔名 → 代碼、名稱"""
     s = pathlib.Path(name).stem
     m = re.match(r'([A-Z]+-\d+-\d+-\d+(?:、\d+)?)(\(.*?\))?[ _]*(.*)', s)
-    return m[1], m[3].strip(' _。') if m[3].count('。') < 2 else m[3].strip(' _')
+    code, name = m[1], m[3].strip(' _。') if m[3].count('。') < 2 else m[3].strip(' _')
+    # 同一指標分成多份教材，如「…(年齡問題)」→ 代碼 NC-6-9-1_年齡問題
+    k = re.search(r'[(（]([^()（）]{1,6}問題)[)）]$', name)
+    return (f'{code}_{k[1]}', f'{k[1]}：{name[:k.start()].strip()}') if k else (code, name)
 
 def is_banner(im):
     w, h = im['x1']-im['x0'], im['bottom']-im['top']
@@ -102,9 +105,12 @@ def run(a):
 
 if __name__ == '__main__':
     g = sys.argv[1]; base = ROOT/'教材'/g
+    for k in ('學生版', '教師版'):
+        dup = [c for c, n in collections.Counter(parse(p.name)[0] for p in (base/k).glob('*.pdf')).items() if n > 1]
+        if dup: sys.exit(f'!! {k}有多份檔案用同一個代碼，會互相覆蓋：{dup}')
     idx = {k: {parse(p.name)[0]: str(p) for p in (base/k).glob('*.pdf')} for k in ('學生版', '教師版')}
     for c in sorted(set(idx['學生版']) ^ set(idx['教師版'])): print('!! 缺少成對的檔案：', c)
-    codes = sorted(set(idx['學生版']) & set(idx['教師版']), key=lambda c: [int(x) if x.isdigit() else x for x in re.split(r'[-、]', c)])
+    codes = sorted(set(idx['學生版']) & set(idx['教師版']), key=lambda c: [int(x) if x.isdigit() else x for x in re.split(r'[-、_]', c)])
     with ProcessPoolExecutor() as ex: out = list(ex.map(run, [(idx['學生版'][c], idx['教師版'][c]) for c in codes]))
     (ROOT/'work'/g).mkdir(parents=True, exist_ok=True)
     (ROOT/'work'/g/'regions.json').write_text(json.dumps(out, ensure_ascii=False, indent=1))
