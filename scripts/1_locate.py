@@ -9,7 +9,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 def parse(name):
     """檔名 → 代碼、名稱"""
     s = re.sub(r'[(（](學生|教師)[版用][)）]$', '', pathlib.Path(name).stem).strip()
-    m = re.match(r'([A-Z]+-\d+-\d+-\d+(?:、\d+)?)(\(.*?\))?[ _]*(.*)', s)
+    m = re.match(r'([A-Z]+-\d+-\d+-\d+(?:、\d+)?)\s*(\(同.*?\)|\(.*?\))?[ _]*(.*)', s)
     code, name = m[1], m[3].strip(' _。') if m[3].count('。') < 2 else m[3].strip(' _')
     # 同一指標分成多份教材，如「…(年齡問題)」→ 代碼 NC-6-9-1_年齡問題
     k = re.search(r'[(（]([^()（）]{1,6}問題)[)）]$', name)
@@ -20,6 +20,7 @@ MORE = json.loads((ROOT/'scripts'/'補充區塊.json').read_text())
 
 def is_banner(im):
     w, h = im['x1']-im['x0'], im['bottom']-im['top']
+    if tuple(im['srcsize']) in ((1472, 110), (1558, 116)): return 450 < w < 535 and 33 < h < 42   # 三年級較扁的橫幅
     return 405 < w < 535 and 40 < h < 57 and 1040 < im['srcsize'][0] < 1135
 
 def teacher_banner(page):
@@ -64,7 +65,7 @@ def run(a):
                 tpages.append(i); boxes[i] = [m['x0'], m['top'], m['x1'], m['bottom']] if m else [0, 60, g.width, 790]
             g.close()
     timg = {i: gray(T[i], boxes[i]) for i in tpages}
-    simg = {i: gray(S[i]) for i in range(1, len(S))}
+    simg = {i: gray(S[i]) for i in range(1, len(S)) if i < len(S)-1 or '學生學習扶助教材' not in flat(S[i])}   # 不含封面、封底
     # 順序對齊：學生頁與教師頁都只能往後走，取總相似度最高者
     si = sorted(simg); C = np.array([[float((simg[i]*timg[t]).mean()) for t in tpages] for i in si])
     D = np.zeros((len(si)+1, len(tpages)+1))
@@ -80,7 +81,7 @@ def run(a):
     banners = []
     with pdfplumber.open(sf) as d:
         for i, g in enumerate(d.pages[1:], 1):
-            b = [m for m in g.images if is_banner(m) and (m['x1']-m['x0'] > 475 or purple(S[i], m['top'], m['bottom']))]
+            b = [m for m in g.images if is_banner(m) and (m['x1']-m['x0'] > 475 or m['srcsize'][0] > 1400 or purple(S[i], m['top'], m['bottom']))]
             if b: banners.append((i, min(m['top'] for m in b), min(m['bottom'] for m in b)))
             if len(b) > 1 and max(m['top'] for m in b)-min(m['top'] for m in b) > 60:
                 warn.append(f'學生版第{i+1}頁有多個橫幅')

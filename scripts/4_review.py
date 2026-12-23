@@ -4,7 +4,7 @@ import sys, json, base64, io, re, pathlib
 from concurrent.futures import ProcessPoolExecutor
 from PIL import Image
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-CATS = ['請你決定', '教師版答案有誤，已更正', '印刷或用詞有誤，已修改']
+CATS = ['請你決定', '教師版沒有答案，由 AI 計算', '教師版答案有誤，已更正', '印刷或用詞有誤，已修改']
 
 def b64(p):
     im = Image.open(ROOT/'site'/p).convert('RGB')

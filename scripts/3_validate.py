@@ -25,7 +25,7 @@ def parse(files):
             parts = [p.replace('\\n', '\n') for p in re.split(r'\s*\|\s*', line.lstrip('>').strip())]
             head, opt = [], {}
             for p in parts:
-                m = re.match(r'(解|確認|圖|遮|答圖|定位|表)=(.*)$', p, re.S)
+                m = re.match(r'(解|確認|圖|遮|答圖|答遮|來源|定位|表)=(.*)$', p, re.S)
                 if m: opt[m[1]] = m[2].replace('\n', '\\n') if m[1] == '表' else m[2]
                 else: head.append(p)
             if line[0] == '>': stem = {'題幹': head[0] if head else '', '圖': opt.get('圖'), '遮': opt.get('遮')}; continue
@@ -36,7 +36,7 @@ def parse(files):
 # ---------- 驗算 ----------
 UNIT = {'平方公里':('A',10**6),'公頃':('A',10**4),'公畝':('A',100),'平方公尺':('A',1),'立方公尺':('V',10**6),'立方公分':('V',1),
         '公噸':('W',10**6),'公斤':('W',1000),'公克':('W',1),'小時':('T',3600),'分鐘':('T',60),'秒鐘':('T',1),'日':('T',86400),
-        '公里':('L',100000),'公尺':('L',100),'公分':('L',1),'公升':('C',1000),'毫公升':('C',1),'毫升':('C',1)}
+        '公里':('L',10**6),'公尺':('L',1000),'公分':('L',10),'毫米':('L',1),'公升':('C',1000),'毫公升':('C',1),'毫升':('C',1)}
 def frac(s):
     while True:
         t = re.sub(r'\[(?:([^\[\]又/]+)又)?([^\[\]/]+)/([^\[\]/]+)\]', lambda m: f"(({m[1] or 0})+({m[2]})/({m[3]}))", s)
@@ -162,7 +162,7 @@ def main(g):
             if '定位' in o:
                 a = [x.strip() for x in o['定位'].split(',')]
                 k = len(a)
-                if k not in (5, 8, 16): errs.append(f'{qid} 定位板應為 5、8 或 16 格')
+                if k not in (4, 5, 8, 16): errs.append(f'{qid} 定位板應為 4、5、8 或 16 格')
                 tb = {'欄位': PLACE[-k:], '題目列': [['']*k], '答案列': [a]}
             if '表' in o:
                 tb = json.loads(o['表'])
@@ -173,7 +173,8 @@ def main(g):
                 box = q['題幹圖'] if key == '題幹圖' else o.get(key)
                 if box:
                     name = f"{b}_figS{box.strip('@').replace(',', '-')}.png" if key == '題幹圖' else f"{qid}_fig{src}.png"
-                    crop(img/f'{b}_{src}.png', box, {'圖': o.get('遮'), '題幹圖': q['題幹遮']}.get(key), img/name); dst.append(f'images/{g}/{name}')
+                    z = re.match(r'(.+)(@.+)', box)   # 「其他區塊編號@座標」＝借用別頁的圖（例如附件）
+                    crop(img/f"{z[1] if z else b}_{src}.png", z[2] if z else box, {'圖': o.get('遮'), '題幹圖': q['題幹遮'], '答圖': o.get('答遮')}[key], img/name); dst.append(f'images/{g}/{name}')
             conf = o.get('確認', ''); ask = conf.startswith('？'); conf = conf.lstrip('？'); fixed = bool(re.search(r'教師版.*更正', conf))
             text = ' '.join([q['題幹'], q['題目']] + [c for row in (tb or {}).get('題目列', []) for c in row] + ((tb or {}).get('欄位', []) if '表' in o else []))
             said += ' ' + text
@@ -181,9 +182,9 @@ def main(g):
             miss = [x for x in nums(text) if x not in pool and x not in joined]
             if miss: auto.append((qid, '學生版文字層找不到數字：' + '、'.join(dict.fromkeys(miss))))
             item = {'id': qid, '年級': NUMCH[g[0]], '指標代碼': d['代碼'], '指標名稱': d['名稱'], '題號': q['題號'], '題型': q['題型'], '共用題幹': q['題幹'], '題目': q['題目'],
-                    '表格': tb, '答案': q['答案'], '解題過程': o.get('解', ''), '答案來源': '教師版有誤，已更正' if fixed else '教師版',
+                    '表格': tb, '答案': q['答案'], '解題過程': o.get('解', ''), '答案來源': 'AI計算（教師版沒有答案）' if o.get('來源') == 'AI' else '教師版有誤，已更正' if fixed else '教師版',
                     '需附圖': bool(figs), '附圖': figs, '答案附圖': afigs, '題目原圖': f'images/{g}/{b}_q.png', '答案原圖': f'images/{g}/{b}_a.png',
-                    '教材位置': {'學生版頁': r['學生頁'], '教師版頁': r['教師頁']}, '待確認': [{'類別': '請你決定' if ask else '教師版答案有誤，已更正' if fixed else '印刷或用詞有誤，已修改', '說明': conf}] if conf else []}
+                    '教材位置': {'學生版頁': r['學生頁'], '教師版頁': r['教師頁']}, '待確認': [{'類別': '請你決定' if ask else '教師版沒有答案，由 AI 計算' if o.get('來源') == 'AI' else '教師版答案有誤，已更正' if fixed else '印刷或用詞有誤，已修改', '說明': conf}] if conf else []}
             data.setdefault(d['代碼'], []).append(item)
             if conf: notes.append((item, conf))
         # 反向：文字層有、題目沒提到的多位數
