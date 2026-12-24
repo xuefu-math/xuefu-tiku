@@ -15,7 +15,8 @@ figs = {p for q in Q for p in q['附圖']+q['答案附圖']}; miss = [p for q in
 if miss: sys.exit(f'缺圖片：{miss[:5]}')
 if len({q['id'] for q in Q}) != len(Q): sys.exit('題目編號重複')
 js = lambda o: json.dumps(o, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
+ZY = json.loads((ROOT/'scripts'/'注音字典.json').read_text())   # [單字讀音, 詞語讀音]
 h = (ROOT/'scripts'/'site_template.html').read_text()
-for k, v in (('__SZ__', js({p: size(p) for p in sorted(figs)})), ('__CFG__', js(cfg)), ('__FBV__', FBV), ('__Q__', js(Q))): h = h.replace(k, v)
+for k, v in (('__SZ__', js({p: size(p) for p in sorted(figs)})), ('__CFG__', js(cfg)), ('__FBV__', FBV), ('__ZD__', js(ZY[0])), ('__ZP__', js(ZY[1])), ('__ZJS__', (ROOT/'scripts'/'注音規則.js').read_text()), ('__Q__', js(Q))): h = h.replace(k, v)
 out = ROOT/('work/test_index.html' if '--test' in sys.argv else 'site/index.html'); out.write_text(h)
 print(out.name, len(Q), '題', round(len(h.encode())/1e3), 'KB', '已連接雲端設定' if cfg else '尚未設定雲端')
